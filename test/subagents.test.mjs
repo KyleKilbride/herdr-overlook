@@ -161,6 +161,12 @@ test("Claude: agent_session-scoped .meta.json rows honour finished, stoppedByUse
 	meta("fin", { agentType: "Explore", description: "Done", finished: true });
 	meta("stop", { agentType: "Explore", description: "Stopped", stoppedByUser: true });
 	meta("aborted", { agentType: "general-purpose", description: "Aborted", requestShape: "foreground" });
+	meta("stale", { agentType: "Explore", description: "Abandoned 31 min ago", requestShape: "background" });
+	const stale = new Date(nowMs - 31 * 60_000);
+	utimesSync(join(subDir, "agent-stale.meta.json"), stale, stale);
+	meta("recent", { agentType: "Explore", description: "Quiet 29 min", requestShape: "background" });
+	const recent = new Date(nowMs - 29 * 60_000);
+	utimesSync(join(subDir, "agent-recent.meta.json"), recent, recent);
 	const past = new Date(nowMs - 5_000);
 	utimesSync(join(subDir, "agent-aborted.meta.json"), past, past);
 	// Another session in the same folder never bleeds into this pane.
@@ -171,8 +177,13 @@ test("Claude: agent_session-scoped .meta.json rows honour finished, stoppedByUse
 	const byPath = claude("w2:p1", { kind: "path", value: transcript });
 	const byId = claude("w2:p2", { kind: "id", value: "csess" });
 	const none = claude("w2:p3", null, "working");
-	assert.deepEqual(readClaudeSubagents(byPath, claudeDir, nowMs), [{ key: "bg1", title: "Map endpoints", agent: "Explore" }]);
-	assert.deepEqual(readClaudeSubagents(byId, claudeDir, nowMs), [{ key: "bg1", title: "Map endpoints", agent: "Explore" }]);
+	// The 30-minute staleness cutoff drops an abandoned run (no finished flag) but keeps one quiet for 29 minutes.
+	const expected = [
+		{ key: "recent", title: "Quiet 29 min", agent: "Explore" },
+		{ key: "bg1", title: "Map endpoints", agent: "Explore" },
+	];
+	assert.deepEqual(readClaudeSubagents(byPath, claudeDir, nowMs), expected);
+	assert.deepEqual(readClaudeSubagents(byId, claudeDir, nowMs), expected);
 
 	const tracker = new PiHelperTracker({ listProcesses: () => assert.fail("no Pi panes, no ps") });
 	const all = await collectActiveSubagents({ agents: [byPath, none] }, { claudeDir, piTracker: tracker, processInfo: async () => ({}), nowMs });

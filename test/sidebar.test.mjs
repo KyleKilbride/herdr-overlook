@@ -29,6 +29,15 @@ test("isForegroundCommandRunning: idle shells vs exec-replaced shells, scripts, 
 		["bash -s", fg(100, [{ pid: 215, name: "bash", argv: ["bash", "-s"] }]), true],
 		["bash script file", fg(100, [{ pid: 220, name: "bash", argv: ["bash", "/tmp/run.sh"] }]), true],
 		["sh -c", fg(100, [{ pid: 230, name: "sh", argv: ["sh", "-c", "npm test"] }]), true],
+		[
+			"idle shell prompt (shell_pid) beside a background job's process",
+			fg(100, [
+				{ pid: 100, name: "zsh", argv: ["-zsh"] },
+				{ pid: 250, name: "node", argv: ["node", "watch.js"] },
+			]),
+			true,
+		],
+		["only the interactive shell itself", fg(100, [{ pid: 100, name: "bash", argv: ["bash", "--login", "-i"] }]), false],
 		["argv[0] fallback", fg(100, [{ pid: 240, name: "", argv0: null, argv: ["/usr/local/bin/vitest", "run"] }]), true],
 	];
 	for (const [name, info, expected] of cases) assert.equal(isForegroundCommandRunning(info), expected, name);
@@ -132,6 +141,8 @@ test("config block round-trips exact bytes, refuses foreign or damaged tables, a
 	const inputs = [
 		"",
 		"\n",
+		"  \n",
+		"\t\r\n",
 		"onboarding = false",
 		"onboarding = false\n",
 		"onboarding = false\n\n\n",
@@ -153,7 +164,7 @@ test("config block round-trips exact bytes, refuses foreign or damaged tables, a
 	assert.throws(() => applyConfigBlock("[ui]\nsidebar.agents.row_gap = 1\n"), /outside herdr-overlook's managed block/);
 	// Another tool's fence is just a foreign table here.
 	assert.throws(
-		() => applyConfigBlock("# >>> sitra-agent-sidebar >>>\n[ui.sidebar.agents]\nrow_gap = 0\n# <<< sitra-agent-sidebar <<<\n"),
+		() => applyConfigBlock("# >>> other-plugin >>>\n[ui.sidebar.agents]\nrow_gap = 0\n# <<< other-plugin <<<\n"),
 		/outside herdr-overlook's managed block/,
 	);
 	assert.throws(() => applyConfigBlock(`a = 1\n${BLOCK_START}\n`), /damaged/);
