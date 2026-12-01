@@ -116,6 +116,8 @@ Quiet ticks spawn no subprocesses.
 node --test test/*.test.mjs
 ```
 
+`test/e2e-pty.test.mjs` drives a real Herdr 0.9.5+ through a pseudo-terminal (`python3` with `pty`), and skips itself where either is missing. Everything it touches lives under one `/tmp` directory: `HOME`, every XDG dir, the Herdr config, and the Claude and Pi dirs. Its agents are stand-ins (`test/e2e-agent.cjs`) that report to Herdr the way the Pi and Claude Code integrations do, and leave the files and processes pi-subagents and Claude Code leave.
+
 ## License
 
 MIT
