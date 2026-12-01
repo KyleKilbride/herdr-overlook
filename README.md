@@ -86,7 +86,9 @@ A small reconciler daemon starts on `enable` and on Herdr startup, one per Herdr
 - publishes `$overlook_*` tokens per agent pane with `pane.report_metadata`;
 - sorts the Agents view on the never-rendered `$overlook_rank` token.
 
-Quiet ticks spawn no subprocesses.
+Quiet ticks spawn no subprocesses, apart from one `ps` every 5 seconds that checks whether the server is attached as a saved SSH machine.
+
+**Several machines in one window.** Herdr sorts every connected machine's agents together on the selected machine's `$overlook_rank`. The rank is `<0|1>:<host>~<id>:<index>`. `<id>` is a random id written once to `herdr-overlook/instance-id`, so two servers that share a hostname such as `ubuntu` stay apart. A server counts as remote (`1`) while a saved-machine client is attached to it, that is, while `herdr [--session <name>] remote-client-bridge` for its session runs on that host as the same user. So Local stays on top, and each machine's Spaces stay together. Space headers from a remote server read `<host> · <space>`; Local headers stay plain.
 
 **Pi helpers.** `pi` sets its process title, so its argv and environment can't be read. A helper is matched in four steps:
 

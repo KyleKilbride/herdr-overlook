@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
 	applyConfigBlock,
 	BLOCK_START,
 	formatAgentRowLabel,
+	formatSpaceHeader,
 	hasForeignSidebarTable,
 	isForegroundCommandRunning,
+	machineIdentity,
 	projectSidebarEntries,
+	readInstanceId,
+	remoteBridgeAttached,
 	removeConfigBlock,
 	resolvePaths,
+	sessionFromSocketPath,
 	siblingTerminalPanesToInspect,
 } from "../lib/sidebar.mjs";
 
@@ -115,14 +123,15 @@ test("projectSidebarEntries: rank across Space -> Tab -> split pane, one header 
 	const projected = projectSidebarEntries(snapshot, {
 		siblingRunningTabs: new Set(["w1:t2", "w3:t2"]),
 		subagentsByPane: new Map([["w1:p1-left", nine]]),
+		machine: machineIdentity({ host: "dev-mac.local" }),
 	});
 	const t = (e) => [e.paneId, e.tokens.overlook_rank, e.state, e.tokens.overlook_space, e.tokens.overlook_state, e.tokens.overlook_row];
 	assert.deepEqual(projected.map(t), [
-		["w1:p1-left", "000001", "idle", "alpha", "○", "[1] main › pi"],
-		["w1:p1-right", "000002", "idle", null, "\u200b  ○", "[1] main › pi"],
-		["w1:p2", "000003", "done", null, "\u200b  ✓", "review · pi"],
-		["w3:p1", "000004", "blocked", "beta", "!", "api · claude"],
-		["w3:p2", "000005", "working", null, "\u200b  ●", "worker · pi"],
+		["w1:p1-left", "0:dev-mac.local:000001", "idle", "alpha", "○", "[1] main › pi"],
+		["w1:p1-right", "0:dev-mac.local:000002", "idle", null, "\u200b  ○", "[1] main › pi"],
+		["w1:p2", "0:dev-mac.local:000003", "done", null, "\u200b  ✓", "review · pi"],
+		["w3:p1", "0:dev-mac.local:000004", "blocked", "beta", "!", "api · claude"],
+		["w3:p2", "0:dev-mac.local:000005", "working", null, "\u200b  ●", "worker · pi"],
 	]);
 	const withSibling = projectSidebarEntries(snapshot, { siblingRunningTabs: new Set(["w1:t1"]) });
 	assert.equal(withSibling[0].tokens.overlook_state, "▸");
@@ -131,6 +140,130 @@ test("projectSidebarEntries: rank across Space -> Tab -> split pane, one header 
 	assert.equal(projected[0].tokens.overlook_sub_7, "\u200b  └ helper-7 (scout)");
 	assert.equal(projected[0].tokens.overlook_sub_8, "\u200b  └ +2 more running");
 	assert.equal(projected[1].tokens.overlook_sub_1, null);
+});
+
+test("machine identity: session from the socket path, SSH bridge detection by user and session, host-keyed identity", () => {
+	assert.equal(sessionFromSocketPath("/home/sam/.config/herdr/herdr.sock"), "default");
+	assert.equal(sessionFromSocketPath("/home/sam/.config/herdr/sessions/agents/herdr.sock"), "agents");
+	assert.equal(sessionFromSocketPath("/tmp/custom/api.sock"), "default");
+
+	const ps = [
+		"  1001 /home/agent/.local/bin/herdr server",
+		"  1001 /home/agent/.local/bin/herdr remote-client-bridge --idle-timeout-v1",
+		"  1002 herdr --session agents remote-client-bridge",
+		"  1001 herdr --session build remote-client-bridge",
+		"  1001 grep remote-client-bridge",
+		"",
+	];
+	assert.equal(remoteBridgeAttached(ps, 1001, "default"), true, "default-session bridge");
+	assert.equal(remoteBridgeAttached(ps, 1001, "build"), true, "named-session bridge");
+	assert.equal(remoteBridgeAttached(ps, 1001, "agents"), false, "another user's bridge never matches");
+	assert.equal(remoteBridgeAttached(ps, 1002, "default"), false, "a named-session bridge is not the default session");
+	assert.equal(remoteBridgeAttached(["  1001 /bin/zsh", "  1001 herdr server"], 1001, "default"), false, "no bridge: Local");
+	// The client machine's own SSH transport to a saved machine names the bridge too; it is not a bridge into this host.
+	const clientSide = [
+		"  1001 ssh -C -F /tmp/herdr-ssh/config -o BatchMode=yes -T remote-srv printf '\\012%s\\012' 'herdr-remote-output-ready:1'\\012exec /home/agent/.local/bin/herdr remote-client-bridge --idle-timeout-v1",
+		"  1001 ssh -T box exec herdr --session agents remote-client-bridge",
+	];
+	assert.equal(remoteBridgeAttached(clientSide, 1001, "default"), false, "client-side ssh, default session");
+	assert.equal(remoteBridgeAttached(clientSide, 1001, "agents"), false, "client-side ssh, named session");
+
+	assert.deepEqual(machineIdentity({ host: "Remote-Srv.lan", instanceId: "0a1b2c3d" }), {
+		remote: false,
+		hostKey: "remote-srv.lan~0a1b2c3d",
+		shortHost: "Remote-Srv",
+	});
+	assert.equal(machineIdentity({ host: "box", instanceId: "0a1b2c3d", session: "agents", remote: true }).hostKey, "box~0a1b2c3d/agents");
+});
+
+test("readInstanceId writes a random id once and reuses it; an invalid file is replaced", () => {
+	const dir = mkdtempSync(join(tmpdir(), "ovid-"));
+	try {
+		const paths = resolvePaths({ HOME: dir, HERDR_CONFIG_PATH: join(dir, "herdr", "config.toml") });
+		const id = readInstanceId(paths);
+		assert.match(id, /^[0-9a-f]{8}$/);
+		assert.equal(readInstanceId(paths), id);
+		assert.equal(readFileSync(paths.instanceIdPath, "utf8"), `${id}\n`);
+		writeFileSync(paths.instanceIdPath, "garbage\n");
+		const replaced = readInstanceId(paths);
+		assert.match(replaced, /^[0-9a-f]{8}$/);
+		assert.equal(readInstanceId(paths), replaced);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("formatSpaceHeader prefixes the host on remote servers only, unless the Space already names it", () => {
+	const remote = machineIdentity({ host: "remote-srv.lan", remote: true });
+	const local = machineIdentity({ host: "dev-mac.local" });
+	assert.equal(formatSpaceHeader("alpha", local), "alpha");
+	assert.equal(formatSpaceHeader("", local), "");
+	assert.equal(formatSpaceHeader("alpha", remote), "remote-srv · alpha");
+	assert.equal(formatSpaceHeader("  ", remote), "remote-srv");
+	assert.equal(formatSpaceHeader("REMOTE-SRV · alpha", remote), "REMOTE-SRV · alpha");
+	// A Space merely named after the host still gets the prefix.
+	assert.equal(formatSpaceHeader("remote-srv", remote), "remote-srv · remote-srv");
+	assert.equal(formatSpaceHeader("[2] remote-srv › api", remote), "remote-srv · [2] remote-srv › api");
+});
+
+/**
+ * Herdr 0.9.5's multi-machine Agents list (client/shell/aggregate_navigation.rs + agent_view_eval.rs): every
+ * connected machine's rows, flattened in endpoint order, stable-sorted by the active machine's view sort, a bytewise
+ * string compare on `$overlook_rank`.
+ */
+function herdrAggregateOrder(endpoints) {
+	const rows = endpoints.flatMap((ep) => ep.entries.map((e) => ({ machine: ep.label, rank: e.tokens.overlook_rank, space: e.tokens.overlook_space, pane: e.paneId })));
+	return rows.sort((a, b) => Buffer.compare(Buffer.from(a.rank), Buffer.from(b.rank)));
+}
+
+test("multi-machine window: Local rows first, each machine contiguous, remote Space headers name the host", () => {
+	const machineSnapshot = (spaces) => ({
+		workspaces: spaces.map(([id, label]) => ({ workspace_id: id, label })),
+		tabs: spaces.flatMap(([id, , tabs]) => Array.from({ length: tabs }, (_, i) => ({ tab_id: `${id}:t${i + 1}`, workspace_id: id, label: `tab${i + 1}` }))),
+		panes: spaces.flatMap(([id, , tabs]) => Array.from({ length: tabs }, (_, i) => ({ pane_id: `${id}:p${i + 1}`, tab_id: `${id}:t${i + 1}` }))),
+		agents: spaces.flatMap(([id, , tabs]) =>
+			Array.from({ length: tabs }, (_, i) => ({ pane_id: `${id}:p${i + 1}`, workspace_id: id, tab_id: `${id}:t${i + 1}`, agent: "pi", agent_status: "idle" })),
+		),
+	});
+	// Same workspace/pane ids and overlapping indices on every machine, as on real servers.
+	const local = machineSnapshot([["w1", "web", 3], ["w2", "notes", 1]]);
+	const worker = machineSnapshot([["w1", "factory", 2], ["w2", "reviews", 2]]);
+	const build = machineSnapshot([["w1", "ci", 2]]);
+	const endpoints = [
+		{ label: "Local", entries: projectSidebarEntries(local, { machine: machineIdentity({ host: "dev-mac.local", instanceId: "ffffffff" }) }) },
+		{ label: "worker", entries: projectSidebarEntries(worker, { machine: machineIdentity({ host: "worker-box", instanceId: "11111111", remote: true }) }) },
+		{ label: "build", entries: projectSidebarEntries(build, { machine: machineIdentity({ host: "build-box", instanceId: "22222222", remote: true }) }) },
+	];
+	const order = herdrAggregateOrder(endpoints);
+	assert.deepEqual(
+		order.map((r) => `${r.machine} ${r.pane}${r.space ? ` [${r.space}]` : ""}`),
+		[
+			"Local w1:p1 [web]",
+			"Local w1:p2",
+			"Local w1:p3",
+			"Local w2:p1 [notes]",
+			"build w1:p1 [build-box · ci]",
+			"build w1:p2",
+			"worker w1:p1 [worker-box · factory]",
+			"worker w1:p2",
+			"worker w2:p1 [worker-box · reviews]",
+			"worker w2:p2",
+		],
+	);
+	// Whichever machine is listed first by the client, the Local block still leads.
+	const reversed = herdrAggregateOrder([...endpoints].reverse());
+	assert.deepEqual(reversed.map((r) => r.machine), order.map((r) => r.machine));
+
+	// Two remote servers with the same stock hostname still never interleave.
+	const twins = [
+		{ label: "Local", entries: projectSidebarEntries(build, { machine: machineIdentity({ host: "dev-mac.local", instanceId: "ffffffff" }) }) },
+		{ label: "pi-a", entries: projectSidebarEntries(worker, { machine: machineIdentity({ host: "ubuntu", instanceId: "aaaaaaaa", remote: true }) }) },
+		{ label: "pi-b", entries: projectSidebarEntries(worker, { machine: machineIdentity({ host: "ubuntu", instanceId: "bbbbbbbb", remote: true }) }) },
+	];
+	assert.deepEqual(
+		herdrAggregateOrder(twins).map((r) => r.machine),
+		["Local", "Local", "pi-a", "pi-a", "pi-a", "pi-a", "pi-b", "pi-b", "pi-b", "pi-b"],
+	);
 });
 
 test("config block round-trips exact bytes, refuses foreign or damaged tables, and keeps runtime state apart from backups", () => {

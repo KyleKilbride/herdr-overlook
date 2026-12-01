@@ -38,15 +38,24 @@ test("SidebarReconciler publishes ranked tokens, sorts the view on $overlook_ran
 		processInfo: { "w1:p2": { shell_pid: 10, foreground_processes: [{ pid: 11, name: "node", argv: ["node", "build.js"] }] } },
 	});
 	try {
-		const reconciler = new SidebarReconciler(paths);
+		let ps = ["  501 herdr server"];
+		let psScans = 0;
+		let clock = 1_000_000;
+		const reconciler = new SidebarReconciler(paths, {
+			host: "Box.lan",
+			instanceId: "0a1b2c3d",
+			uid: 501,
+			listProcessArgs: () => (psScans++, ps),
+			now: () => clock,
+		});
 		assert.deepEqual(await reconciler.reconcileOnce(true), ["w1:p1", "w2:p1"]);
 
 		const reports = new Map(herdr.callsOf("pane.report_metadata").map((p) => [p.pane_id, p]));
 		assert.equal(reports.get("w1:p1").source, "herdr-overlook");
-		assert.equal(reports.get("w1:p1").tokens.overlook_rank, "000001");
+		assert.equal(reports.get("w1:p1").tokens.overlook_rank, "0:box.lan~0a1b2c3d:000001");
 		assert.equal(reports.get("w1:p1").tokens.overlook_space, "alpha");
 		assert.equal(reports.get("w1:p1").tokens.overlook_state, "▸");
-		assert.equal(reports.get("w2:p1").tokens.overlook_rank, "000002");
+		assert.equal(reports.get("w2:p1").tokens.overlook_rank, "0:box.lan~0a1b2c3d:000002");
 		assert.equal(reports.get("w2:p1").tokens.overlook_state, "●");
 		assert.deepEqual(herdr.callsOf("agent.view.set"), [
 			{ source: "herdr-overlook", label: "spaces", sort: [{ field: { token: "overlook_rank" }, order: "asc" }] },
@@ -66,6 +75,21 @@ test("SidebarReconciler publishes ranked tokens, sorts the view on $overlook_ran
 		assert.ok(cleared && Object.values(cleared.tokens).every((v) => v === null), "all overlook tokens nulled");
 		// w1:p1 is now the only agent; its rank and header don't change.
 		assert.equal(herdr.callsOf("pane.report_metadata").some((p) => p.pane_id === "w1:p1"), false);
+
+		// A saved-machine client attaches over SSH: once the cached check expires, rows move to the remote namespace and
+		// the Space header names the host. Within the cache window no extra ps scan runs.
+		ps = [...ps, "  501 /usr/local/bin/herdr remote-client-bridge --idle-timeout-v1"];
+		const scansBefore = psScans;
+		herdr.reset();
+		await reconciler.reconcileOnce();
+		assert.equal(psScans, scansBefore, "ps reused within the recheck window");
+		assert.deepEqual(herdr.callsOf("pane.report_metadata"), []);
+		clock += 5_000;
+		herdr.reset();
+		await reconciler.reconcileOnce();
+		const remote = herdr.callsOf("pane.report_metadata").find((p) => p.pane_id === "w1:p1").tokens;
+		assert.equal(remote.overlook_rank, "1:box.lan~0a1b2c3d:000001");
+		assert.equal(remote.overlook_space, "Box · alpha");
 	} finally {
 		await herdr.close();
 	}
