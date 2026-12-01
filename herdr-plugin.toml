@@ -1,0 +1,41 @@
+id = "herdr-overlook"
+name = "Herdr Overlook"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Structured Agents sidebar: Space -> Tab tree, five agent states including side-pane terminal jobs, and live Claude Code / Pi subagent rows under their parent agent."
+platforms = ["linux", "macos"]
+
+[[startup]]
+command = ["node", "bin/herdr-overlook.mjs", "ensure-daemon"]
+
+[[events]]
+on = "pane.agent_detected"
+command = ["node", "bin/herdr-overlook.mjs", "ensure-daemon"]
+
+[[events]]
+on = "pane.created"
+command = ["node", "bin/herdr-overlook.mjs", "ensure-daemon"]
+
+[[actions]]
+id = "enable"
+title = "Overlook: enable structured Agents sidebar"
+description = "Back up config.toml, add the managed [ui.sidebar.agents] block, and start the live Space -> Tab tree."
+command = ["node", "bin/herdr-overlook.mjs", "enable"]
+
+[[actions]]
+id = "toggle"
+title = "Overlook: toggle structured tree <-> native Agents panel"
+description = "Switch between the structured tree and Herdr's built-in Agents panel."
+command = ["node", "bin/herdr-overlook.mjs", "toggle"]
+
+[[actions]]
+id = "refresh"
+title = "Overlook: refresh sidebar now"
+description = "Reconcile Space headers, agent states and subagent rows immediately."
+command = ["node", "bin/herdr-overlook.mjs", "refresh"]
+
+[[actions]]
+id = "disable"
+title = "Overlook: disable and restore config.toml"
+description = "Stop the reconciler, clear the sidebar, and restore config.toml exactly as it was before enable."
+command = ["node", "bin/herdr-overlook.mjs", "disable"]

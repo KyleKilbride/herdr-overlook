@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [18, 22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: for f in bin/*.mjs lib/*.mjs test/*.mjs; do node --check "$f"; done
+      - name: Unit tests
+        run: node --test test/*.test.mjs
+      - name: CLI smoke
+        run: |
+          node bin/herdr-overlook.mjs help
+          HOME="$RUNNER_TEMP" node bin/herdr-overlook.mjs status
