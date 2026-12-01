@@ -3,14 +3,16 @@
 A structured Agents sidebar for terminal [Herdr](https://herdr.dev) 0.9.5+. It runs on stock Herdr with no fork, no `npm install` and no build step.
 
 ```
-alpha
-○ [1] api › claude
-  └ Map endpoints (Explore)
-  ● [2] worker · pi
-    └ reviewer (scout)
-  ▸ [3] tests · pi
-beta
-! [1] infra · claude
+agents                      spaces
+
+[1] beta
+  ○ · [1] proj › pi
+[2] proj
+  ● · [1] second · claude
+    └ Proof sleeper (general-purpose)
+  ▸ · [2] pi
+  ○ · [2] pi
+    └ e-scout (scout)
 ```
 
 - **Space → Tab tree.** Each Space header appears once, above its agents in tab and split-pane order. The order holds across `pane.swap`, `tab.move` and `workspace.move`. Tab names from [herdr-automatic-rename](https://github.com/qu8n/herdr-automatic-rename) don't get a duplicate `· pi` suffix.
