@@ -23,7 +23,12 @@ test("piScreenWorking follows Herdr's Pi rules", () => {
 test("isBridgedPiCandidate: another agent's name under Pi's terminal title", () => {
 	assert.equal(isBridgedPiCandidate({ agent: "claude", terminal_title: "π - herdr-overlook-plugin" }), true);
 	assert.equal(isBridgedPiCandidate({ agent: "agy", terminal_title: "π - api" }), true);
-	assert.equal(isBridgedPiCandidate({ agent: "pi", terminal_title: "π - api" }), false);
+	assert.equal(isBridgedPiCandidate({ agent: "pi", terminal_title: "π - api", agent_session: { kind: "path", value: "/s.jsonl" } }), false);
+	assert.equal(
+		isBridgedPiCandidate({ agent: "pi", terminal_title: "π - api", agent_session: { source: "herdr:claude", kind: "id", value: "uuid" } }),
+		true,
+		"pi label kept but the bridge's session took over",
+	);
 	assert.equal(isBridgedPiCandidate({ agent: "claude", terminal_title: "✳ Claude Code" }), false);
 	assert.equal(isBridgedPiCandidate({ agent: "claude" }), false);
 });
@@ -144,4 +149,31 @@ test("normalize learns session roots from un-hijacked Pi panes, and helper rows 
 	});
 	const byPane = await helpers.collect({ agents: out.agents.slice(1) }, processInfo);
 	assert.deepEqual(byPane.get("w2:p1")?.map((i) => i.name), ["web-scout"]);
+});
+
+test("normalize: a pi pane holding the bridge's claude session keeps Herdr's status and gets Pi's session back", async () => {
+	const cwd = "/work/docs";
+	const dir = join(root, "agent", "sessions", sessionDirName(cwd));
+	mkdirSync(dir, { recursive: true });
+	const parent = join(dir, "docs-parent.jsonl");
+	writeFileSync(parent, line({ type: "session", version: 3, id: "docs", cwd }));
+	const agent = {
+		pane_id: "w3:p1",
+		workspace_id: "w3",
+		tab_id: "w3:t1",
+		agent: "pi",
+		agent_status: "blocked",
+		terminal_title: "π - docs",
+		agent_session: { source: "herdr:claude", agent: "claude", kind: "id", value: "bridge-uuid" },
+		tokens: { pi_subagents_work_v1: `${sessionHash(parent)}:2:0` },
+	};
+	let reads = 0;
+	const tracker = new BridgedPiTracker({ env: { HOME: join(root, "h"), PI_CODING_AGENT_DIR: join(root, "agent") } });
+	const out = await tracker.normalize(
+		{ agents: [agent] },
+		{ processInfo: async () => ({ foreground_processes: [{ pid: process.pid, name: "node", argv0: "pi", cwd }] }), readPane: async () => (reads++, "") },
+	);
+	assert.equal(out.agents[0].agent_status, "blocked");
+	assert.equal(out.agents[0].agent_session?.value, parent);
+	assert.equal(reads, 0, "no screen reads when Herdr still tracks Pi");
 });

@@ -95,18 +95,18 @@ Quiet ticks spawn no subprocesses.
 3. The parent session hasn't yet recorded a `subagent_result` or `subagent_ping` for it.
 4. A live `pi` child process of the parent `pi` started at its launch time.
 
-**Bridged Pi panes.** Provider extensions such as `pi-claude-bridge` and `pi-antigravity-acp-provider` run a `claude` or ACP child inside Pi's pane. Its Herdr hooks take over the pane's detection: Herdr shows it as `claude`, and its status stops following Pi. herdr-overlook recognises these panes: their terminal title starts with `π`, and a `pi` process runs in the pane. It then restores three things:
+**Bridged Pi panes.** Provider extensions such as `pi-claude-bridge` and `pi-antigravity-acp-provider` run a `claude` or ACP child inside Pi's pane, and its Herdr hooks can take over the pane. Herdr then shows the pane as `claude` with a status that stops following Pi, or keeps `pi` but swaps Pi's session for the bridge's. herdr-overlook recognises these panes: their terminal title starts with `π`, and a `pi` process runs in the pane. It then restores:
 
 - the `pi` label;
 - Pi's working state, read from its screen with Herdr's own Pi rules. "Done, unread" is tracked the way Herdr tracks it;
-- Pi's session file, from the work token pi-subagents publishes. Background helper rows keep working.
+- Pi's session file, from the work token pi-subagents publishes on the pane. Background helper rows keep working.
 
 ### Known limitations
 
 - Pi helpers launched with `session-mode: standalone` have no `parentSession`, so they don't appear.
 - Pi helpers whose agent keeps its own `.pi/agent` directory write their session elsewhere, so they don't appear either.
 - Bridged Pi panes never show `!`. Pi's blocked state reaches Herdr only through its own integration, whose reports the bridge's hooks override, and Herdr has no screen rule for it. Stock Pi and the bridges don't emit it.
-- Helper rows on a bridged Pi pane need its sessions directory to be `~/.pi/agent/sessions`, `$PI_CODING_AGENT_DIR/sessions`, or one already in use by a Pi pane Herdr detects normally.
+- Helper rows on a bridged Pi pane need pi-subagents' work token, which is present while helpers are outstanding. They also need the pane's sessions directory to be `~/.pi/agent/sessions`, `$PI_CODING_AGENT_DIR/sessions`, or one already in use by a Pi pane Herdr detects normally.
 - `▸` treats any non-shell foreground process in a sibling pane as running, including interactive tools such as editors.
 - Up to 8 subagent rows show per agent. Beyond that, the last row reads `+N more running`.
 
