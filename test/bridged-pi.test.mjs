@@ -79,8 +79,12 @@ test("normalize: bridged pane reads as pi with its own working/done/idle and its
 		};
 	};
 	const tracker = new BridgedPiTracker({ env: { HOME: join(root, "home"), PI_CODING_AGENT_DIR: join(root, "agent") } });
-	const run = (agentOverrides = {}) =>
-		tracker.normalize({ ...snapshot, agents: [{ ...bridged, ...agentOverrides }, realClaude, exitedPi] }, { processInfo, readPane: async () => screen });
+	// `focused` on the agent is focus within its tab (true here); only the snapshot's focused_pane_id marks it seen.
+	const run = (focusedPane = "w1:p2") =>
+		tracker.normalize(
+			{ ...snapshot, focused_pane_id: focusedPane, agents: [{ ...bridged, focused: true }, realClaude, exitedPi] },
+			{ processInfo, readPane: async () => screen },
+		);
 
 	let out = await run();
 	const pane = () => out.agents.find((a) => a.pane_id === "w1:p1");
@@ -96,14 +100,15 @@ test("normalize: bridged pane reads as pi with its own working/done/idle and its
 	assert.equal(pane().agent_status, "done", "finished while unfocused");
 	out = await run();
 	assert.equal(pane().agent_status, "done", "stays unread");
-	out = await run({ focused: true });
+	out = await run("w1:p1");
 	assert.equal(pane().agent_status, "idle", "seen once focused");
 	out = await run();
 	assert.equal(pane().agent_status, "idle");
 	assert.equal(infoCalls, 1 + 5, "the bridged pane is looked up once (pid cached); the π pane without Pi is re-asked each tick");
 
 	// The token expires (no outstanding work): the resolved session stays while the same Pi runs.
-	out = await run({ tokens: {} });
+	bridged.tokens = {};
+	out = await run();
 	assert.equal(pane().agent_session?.value, parent);
 });
 
