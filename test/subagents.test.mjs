@@ -178,12 +178,14 @@ test("Claude: agent_session-scoped .meta.json rows honour finished, stoppedByUse
 	const byId = claude("w2:p2", { kind: "id", value: "csess" });
 	const none = claude("w2:p3", null, "working");
 	// The 30-minute staleness cutoff drops an abandoned run (no finished flag) but keeps one quiet for 29 minutes.
+	// Rows are in start (birth time) order, which backdating mtime changes on macOS but not on Linux: compare by key.
 	const expected = [
-		{ key: "recent", title: "Quiet 29 min", agent: "Explore" },
 		{ key: "bg1", title: "Map endpoints", agent: "Explore" },
+		{ key: "recent", title: "Quiet 29 min", agent: "Explore" },
 	];
-	assert.deepEqual(readClaudeSubagents(byPath, claudeDir, nowMs), expected);
-	assert.deepEqual(readClaudeSubagents(byId, claudeDir, nowMs), expected);
+	const byKey = (items) => [...items].sort((a, b) => a.key.localeCompare(b.key));
+	assert.deepEqual(byKey(readClaudeSubagents(byPath, claudeDir, nowMs)), expected);
+	assert.deepEqual(byKey(readClaudeSubagents(byId, claudeDir, nowMs)), expected);
 
 	const tracker = new PiHelperTracker({ listProcesses: () => assert.fail("no Pi panes, no ps") });
 	const all = await collectActiveSubagents({ agents: [byPath, none] }, { claudeDir, piTracker: tracker, processInfo: async () => ({}), nowMs });
